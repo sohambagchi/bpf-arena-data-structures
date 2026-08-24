@@ -23,7 +23,7 @@ struct {
 #include "ds_io_uring.h"
 #include "ds_metrics.h"
 
-int config_ring_entries = 128;   /* MUST be power of 2 */
+int config_ring_entries = 512;   /* MUST be power of 2 */
 
 struct ds_io_uring_ring_head __arena global_ds_head_ku;
 struct ds_io_uring_ring_head __arena global_ds_head_uk;
@@ -91,6 +91,8 @@ int bpf_io_uring_consume(struct pt_regs *ctx)
 	total_kernel_consume_ops++;
 	if (ret == DS_SUCCESS) {
 		total_kernel_consumed++;
+		if (out.value > 0)
+			DS_METRICS_RECORD_E2E(&global_metrics, out.value);
 		bpf_printk("io_uring consume key=%llu value=%llu\n", out.key, out.value);
 	}
 	else

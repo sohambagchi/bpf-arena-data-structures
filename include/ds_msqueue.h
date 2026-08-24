@@ -15,6 +15,8 @@
 
 #include "ds_api.h"
 
+#define DS_MSQUEUE_MAX_RETRIES 100
+
 /* ========================================================================
  * DATA STRUCTURES
  * ======================================================================== */
@@ -167,7 +169,7 @@ static inline int __msqueue_add_node_lkmm(struct ds_msqueue_elem __arena *new_no
 					  struct ds_msqueue __arena *queue) {
 	struct ds_msqueue_elem __arena *tail;
 	struct ds_msqueue_node __arena *next;
-	int max_retries = 10;
+	int max_retries = DS_MSQUEUE_MAX_RETRIES;
 	int retry_count = 0;
 
 	/* Enqueue loop */
@@ -179,7 +181,7 @@ static inline int __msqueue_add_node_lkmm(struct ds_msqueue_elem __arena *new_no
 		cast_kern(tail);
 
 		
-		next = READ_ONCE(tail->node.next);
+		next = smp_load_acquire(&tail->node.next);
 		
 		cast_user(next);
 		if (next != NULL) {
@@ -225,7 +227,7 @@ static inline int __msqueue_add_node_c(struct ds_msqueue_elem __arena *new_node,
 				       struct ds_msqueue __arena *queue) {
 	struct ds_msqueue_elem __arena *tail;
 	struct ds_msqueue_node __arena *next;
-	int max_retries = 10;
+	int max_retries = DS_MSQUEUE_MAX_RETRIES;
 	int retry_count = 0;
 
 	while (retry_count < max_retries && can_loop) {
@@ -369,7 +371,7 @@ static inline int ds_msqueue_pop_lkmm(struct ds_msqueue __arena *queue, struct d
 	struct ds_msqueue_elem __arena *tail;
 	ds_msqueue_node_t *next;
 	// ds_msqueue_node_t *next_tail;
-	int max_retries = 10;
+	int max_retries = DS_MSQUEUE_MAX_RETRIES;
 	int retry_count = 0;
 	
 	if (!queue || !data) {
@@ -381,13 +383,13 @@ static inline int ds_msqueue_pop_lkmm(struct ds_msqueue __arena *queue, struct d
 		/* Read Head, Tail, and next */
 
 		head = READ_ONCE(queue->head);
-		tail = READ_ONCE(queue->tail);
+		tail = smp_load_acquire(&queue->tail);
 		
 		cast_kern(head);
-		next = READ_ONCE(head->node.next);
+		next = smp_load_acquire(&head->node.next);
 		
 		cast_user(head);
-		if ( READ_ONCE(queue->head) != head ) {
+		if ( smp_load_acquire(&queue->head) != head ) {
 			retry_count++;
 			continue;
 		}
@@ -416,9 +418,8 @@ static inline int ds_msqueue_pop_lkmm(struct ds_msqueue __arena *queue, struct d
 		data->value = next_elem->data.value;
 
 		cast_user(next_elem);
-		/* LKMM: address dependency chain (head → head->next → next_elem →
-		 * next_elem->data) ensures data visibility; relax CAS to RELAXED */
-		if ( arena_atomic_cmpxchg(&queue->head, head, next_elem, ARENA_RELAXED, ARENA_RELAXED) == head) {
+
+		if ( arena_atomic_cmpxchg(&queue->head, head, next_elem, ARENA_ACQUIRE, ARENA_RELAXED) == head) {
 			cast_user(head);
 			bpf_arena_free(head);
 		
@@ -440,7 +441,7 @@ static inline int ds_msqueue_pop_c(struct ds_msqueue __arena *queue, struct ds_k
 	struct ds_msqueue_elem __arena *head;
 	struct ds_msqueue_elem __arena *tail;
 	ds_msqueue_node_t *next;
-	int max_retries = 10;
+	int max_retries = DS_MSQUEUE_MAX_RETRIES;
 	int retry_count = 0;
 
 	/* Guard userspace caller mistakes that can surface as runner SIGSEGV (-11). */

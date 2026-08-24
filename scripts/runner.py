@@ -69,7 +69,10 @@ def preflight() -> List[str]:
 
 def find_executables() -> List[str]:
     """Find compiled executables in ./build."""
-    candidates = ['skeleton_msqueue', 'skeleton_vyukhov', 'skeleton_folly_spsc', 'skeleton_ck_fifo_spsc', 'skeleton_ck_ring_spsc', 'skeleton_ck_stack_upmc', 'skeleton_io_uring', 'skeleton_kcov']
+    # skeleton_ringbuf is deliberately absent: it is a one-way-only baseline whose
+    # "PERFORMANCE METRICS (one-way):" table parse_metrics() cannot read, so running
+    # it here would count as a metrics failure and turn the whole pipeline red.
+    candidates = ['skeleton_msqueue', 'skeleton_vyukhov', 'skeleton_folly_spsc', 'skeleton_ck_fifo_spsc', 'skeleton_ck_ring_spsc', 'skeleton_ck_stack_upmc', 'skeleton_io_uring', 'skeleton_kcov', 'skeleton_iouring_liburing']
     executables = []
     
     for exe in candidates:
@@ -406,11 +409,18 @@ def run_executable_with_concurrent_touches(executable: str, duration: int = 10, 
     trace_thread.start()
 
     start_time = time.time()
+    # Every relay honours DS_ONE_WAY, which switches it to the one-way table
+    # that parse_metrics() cannot read.  Scrub it so an exported shell variable
+    # cannot silently fail all nine runs at once.
+    relay_env = os.environ.copy()
+    relay_env.pop('DS_ONE_WAY', None)
+
     exe_process = subprocess.Popen(
         [f'./{executable}'],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True
+        text=True,
+        env=relay_env
     )
 
     stdout_lines: List[str] = []

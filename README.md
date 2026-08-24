@@ -5,7 +5,7 @@ kernel -> userspace -> kernel relay: a BPF program produces into a kernel->user
 lane on `lsm.s/inode_create`, a userspace thread relays into a user->kernel
 lane, and a uprobe-triggered kernel consumer drains it.
 
-Eight relays (`build/skeleton_*`), six of which also have a userspace-only
+Ten relays (`build/skeleton_*`), six of which also have a userspace-only
 pthread test (`build/usertest_*`):
 
 | Data structure | Header | Relay | Usertest |
@@ -18,9 +18,28 @@ pthread test (`build/usertest_*`):
 | CK stack UPMC | `include/ds_ck_stack_upmc.h` | `skeleton_ck_stack_upmc` | yes |
 | io_uring-style ring | `include/ds_io_uring.h` | `skeleton_io_uring` | no |
 | kcov-style buffer | `include/ds_kcov.h` | `skeleton_kcov` | no |
+| liburing-style ring | `include/ds_iouring_liburing.h` | `skeleton_iouring_liburing` | no |
+| BPF ringbuf baseline | `include/ringbuf_bench.h` | `skeleton_ringbuf` | no |
 
-`io_uring` and `kcov` model those subsystems' memory layouts in the arena; they
-do not call into the real subsystems.
+`io_uring`, `kcov`, and `iouring_liburing` model those subsystems' memory
+layouts in the arena; they do not call into the real subsystems.
+`skeleton_ringbuf` is the one exception: it uses a real
+`BPF_MAP_TYPE_RINGBUF` as a one-way kernel->userspace baseline to compare the
+arena relays against.
+
+### Two-way and one-way modes
+
+The eight arena relays default to the two-way kernel->user->kernel relay
+described above. Passing `-1`, or setting `DS_ONE_WAY=1`, switches them to a
+one-way kernel->userspace measurement that reports end-to-end latency directly
+and is comparable with `skeleton_ringbuf`.
+
+`scripts/runner.py` drives only the two-way mode: it runs the nine arena relays
+and scrubs `DS_ONE_WAY` from their environment, since the one-way statistics
+table is a different format that its parser does not read. Use
+`scripts/benchmarking.py --one-way` for one-way runs, and
+`scripts/check_ordering.py` to verify the data structures' memory-ordering
+annotations still match the paper's table.
 
 ## Reproducing the results
 

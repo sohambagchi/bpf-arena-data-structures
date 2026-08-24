@@ -9,3 +9,4 @@ AGENT.md
 .opencode/
 */__pycache__/
 .venv/
+results/

@@ -24,7 +24,7 @@ struct {
 #include "ds_metrics.h"
 
 int config_key_range = 1000;
-int config_queue_capacity = 128;
+int config_queue_capacity = 512;
 
 struct ds_ck_ring_spsc_head __arena global_ds_head_ku;
 struct ds_ck_ring_spsc_head __arena global_ds_head_uk;
@@ -93,6 +93,8 @@ int bpf_ck_ring_spsc_consume(struct pt_regs *ctx)
 	total_kernel_consume_ops++;
 	if (ret == DS_SUCCESS) {
 		total_kernel_consumed++;
+		if (out.value > 0)
+			DS_METRICS_RECORD_E2E(&global_metrics, out.value);
 		bpf_printk("ck_ring_spsc consume key=%llu value=%llu\n", out.key, out.value);
 	}
 	else
